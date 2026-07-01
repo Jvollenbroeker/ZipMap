@@ -24,12 +24,26 @@ except ImportError:
 TTTOperator = collections.namedtuple("TTTOperator", ["start", "end", "update", "apply"])
 
 
-@torch.compile
+def _supports_bf16_inductor() -> bool:
+    if not torch.cuda.is_available():
+        return True
+    try:
+        major, minor = torch.cuda.get_device_capability()
+    except Exception:
+        return True
+    return major >= 8
+
+
+_TORCH_COMPILE_BACKEND = None if _supports_bf16_inductor() else "eager"
+_TORCH_COMPILE_KW = {} if _TORCH_COMPILE_BACKEND is None else {"backend": _TORCH_COMPILE_BACKEND}
+
+
+@torch.compile(**_TORCH_COMPILE_KW)
 def inv_softplus(x):
     y = x + math.log(-math.expm1(-x))
     return y
 
-@torch.compile
+@torch.compile(**_TORCH_COMPILE_KW)
 def silu_backprop(dy: torch.Tensor, x: torch.Tensor):
     """
     Args:
@@ -43,7 +57,7 @@ def silu_backprop(dy: torch.Tensor, x: torch.Tensor):
     dx = dy * sigma * (1 + x * (1 - sigma))
     return dx
 
-@torch.compile()
+@torch.compile(**_TORCH_COMPILE_KW)
 def zeropower_via_newtonschulz5(G, steps):
     """
     modified from https://github.com/MoonshotAI/Moonlight/blob/master/examples/toy_train.py#L49
@@ -83,7 +97,7 @@ def zeropower_via_newtonschulz5(G, steps):
 
 
 
-@torch.compile(dynamic=True)
+@torch.compile(dynamic=True, **_TORCH_COMPILE_KW)
 def fast_weight_swish_glu_weight_norm_mini_batch_apply(
     w0: torch.Tensor,
     w1: torch.Tensor,
@@ -173,7 +187,7 @@ def fast_weight_swish_glu_weight_norm_mini_batch_apply(
 
 
 
-@torch.compile(dynamic=True)
+@torch.compile(dynamic=True, **_TORCH_COMPILE_KW)
 def bidirectional_lact_swiglu_fused_ckpt(
     w0: torch.Tensor,  # [b, dh, dk]
     w1: torch.Tensor,  # [b, dv, dh]
