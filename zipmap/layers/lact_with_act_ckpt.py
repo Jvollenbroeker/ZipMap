@@ -9,7 +9,21 @@ from einops import rearrange
 from torch.autograd.function import once_differentiable
 
 
-@torch.compile(dynamic=True)
+def _supports_bf16_inductor() -> bool:
+    if not torch.cuda.is_available():
+        return True
+    try:
+        major, _ = torch.cuda.get_device_capability()
+    except Exception:
+        return True
+    return major >= 8
+
+
+_TORCH_COMPILE_BACKEND = None if _supports_bf16_inductor() else "eager"
+_TORCH_COMPILE_KW = {} if _TORCH_COMPILE_BACKEND is None else {"backend": _TORCH_COMPILE_BACKEND}
+
+
+@torch.compile(dynamic=True, **_TORCH_COMPILE_KW)
 def silu_backprop(dy: torch.Tensor, x: torch.Tensor):
     """
     Args:
@@ -23,7 +37,7 @@ def silu_backprop(dy: torch.Tensor, x: torch.Tensor):
     return dy * sigma * (1 + x * (1 - sigma))
 
 
-@torch.compile(dynamic=True)
+@torch.compile(dynamic=True, **_TORCH_COMPILE_KW)
 def ref_pytorch_swiglu_bwd_bwd_fused(
     dh: torch.Tensor,  # [b, d, l]
     x0: torch.Tensor,  # [b, d, l]
